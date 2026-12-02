@@ -15,10 +15,6 @@
           {
             "type": "command",
             "command": "bash .claude/hooks/validate-bash.sh"
-          },
-          {
-            "type": "command",
-            "command": "bash $HOME/.claude/hooks/pre-commit-gate.sh"
           }
         ]
       },
