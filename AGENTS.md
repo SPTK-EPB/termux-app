@@ -13,9 +13,10 @@ A fork of the upstream Termux Android app. The SPTK-specific additions live enti
    (fleet management public key) and `~/.bashrc` (sshd safety net), then installs openssh and
    starts sshd via `Runtime.exec()` in the background. Log: `~/unity-ssh-setup.log`.
 2. **DPC auto-provisioning** — reads `deviceId`, `deviceSecret`, and `baseUrl` from Android
-   Application Restrictions (set by the DPC via AndroidManagementAPI), fetches and runs the
-   UDM bootstrap script via `Runtime.exec()`. Log: `~/unity-provisioning.log`.
-   Retries 6 times with 5 s gaps before giving up (restrictions may not be applied immediately).
+   Application Restrictions (set by the DPC via AndroidManagementAPI), then downloads the whole UDM
+   bootstrap script (`UnityBootstrapFetcher`) and runs it via `Runtime.exec()`. Log: `~/unity-provisioning.log`.
+   Reads the restrictions 6 times with 5 s gaps before giving up (they may not be applied immediately).
+   Retries the download for about 10 minutes, with a new signature each time; failures go to logcat only.
 
 Both hooks run inside `setupBootstrapIfNeeded()` in `TermuxInstaller.java`, after the bootstrap
 zip has been successfully extracted and before `whenDone.run()` is called.
