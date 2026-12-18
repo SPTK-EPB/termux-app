@@ -568,18 +568,41 @@ final class TermuxInstaller {
 
             Logger.logInfo(LOG_TAG, "Unity config received via Application Restrictions. Starting provisioning...");
 
-            // Build the provisioning URL
-            String url = baseUrl + "/api/provisioning/termux/bootstrap?deviceId="
-                + java.net.URLEncoder.encode(deviceId, "UTF-8")
-                + "&secret=" + java.net.URLEncoder.encode(deviceSecret, "UTF-8");
+            String url = baseUrl.replaceAll("/+$", "") + "/api/provisioning/termux/bootstrap";
+            UnityBootstrapFetcher fetcher = new UnityBootstrapFetcher(url, deviceId, deviceSecret, Thread::sleep,
+                message -> Logger.logWarn(LOG_TAG, message));
+            File cacheDir = context.getCacheDir();
 
-            // Execute: curl -sS '<url>' | bash
-            // Log output to a file for debugging
-            String bash = TERMUX_PREFIX_DIR_PATH + "/bin/bash";
+            // The retries can take minutes; the caller still has to signal the DPC and open the terminal.
+            new Thread(() -> {
+                try {
+                    runUnityBootstrapScript(fetcher.fetch(), cacheDir);
+                } catch (Exception e) {
+                    Logger.logError(LOG_TAG, "Unity auto-provisioning failed: " + e.getMessage());
+                }
+            }, "unity-provisioning").start();
+
+        } catch (Exception e) {
+            Logger.logError(LOG_TAG, "Unity auto-provisioning failed: " + e.getMessage());
+        }
+    }
+
+    /** Runs a completely downloaded bootstrap script in the background. Output goes to ~/unity-provisioning.log. */
+    private static void runUnityBootstrapScript(byte[] script, File directory) throws Exception {
+        // The script contains the device secret: keep it in app-private storage and delete it after the run.
+        File scriptFile = File.createTempFile("unity-bootstrap", ".sh", directory);
+        try {
+            Os.chmod(scriptFile.getAbsolutePath(), 0600);
+            try (FileOutputStream out = new FileOutputStream(scriptFile)) {
+                out.write(script);
+            }
+
+            // The values are passed as positional parameters, so the shell never parses them as code.
             String logFile = TermuxConstants.TERMUX_HOME_DIR_PATH + "/unity-provisioning.log";
-            String[] cmd = {bash, "-c", "{ curl -sS '" + url + "' | " + bash + "; } > " + logFile + " 2>&1"};
+            String[] cmd = {TERMUX_PREFIX_DIR_PATH + "/bin/bash", "-c",
+                "\"$BASH\" \"$1\" < /dev/null > \"$2\" 2>&1; rm -f \"$1\"",
+                "unity-provisioning", scriptFile.getAbsolutePath(), logFile};
 
-            // Set up environment for the Termux bash process
             String[] env = {
                 "HOME=" + TermuxConstants.TERMUX_HOME_DIR_PATH,
                 "PREFIX=" + TERMUX_PREFIX_DIR_PATH,
@@ -590,9 +613,10 @@ final class TermuxInstaller {
 
             Runtime.getRuntime().exec(cmd, env, TERMUX_PREFIX_DIR);
             Logger.logInfo(LOG_TAG, "Unity provisioning script launched. Log: " + logFile);
-
         } catch (Exception e) {
-            Logger.logError(LOG_TAG, "Unity auto-provisioning failed: " + e.getMessage());
+            //noinspection ResultOfMethodCallIgnored
+            scriptFile.delete();
+            throw e;
         }
     }
 
