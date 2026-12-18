@@ -568,16 +568,24 @@ final class TermuxInstaller {
 
             Logger.logInfo(LOG_TAG, "Unity config received via Application Restrictions. Starting provisioning...");
 
-            // Build the provisioning URL
-            String url = baseUrl + "/api/provisioning/termux/bootstrap?deviceId="
-                + java.net.URLEncoder.encode(deviceId, "UTF-8")
-                + "&secret=" + java.net.URLEncoder.encode(deviceSecret, "UTF-8");
+            // Sign the request; the device secret must never be part of the URL, which proxies log.
+            String url = baseUrl.replaceAll("/+$", "") + "/api/provisioning/termux/bootstrap";
+            String timestamp = String.valueOf(System.currentTimeMillis());
+            String signature = UnityRequestSigner.signGet(
+                deviceId, deviceSecret, new java.net.URL(url).getPath(), Long.parseLong(timestamp));
 
-            // Execute: curl -sS '<url>' | bash
+            // Execute: curl -sS <signature headers> <url> | bash
+            // The values are passed as positional parameters, so the shell never parses them as code.
             // Log output to a file for debugging
             String bash = TERMUX_PREFIX_DIR_PATH + "/bin/bash";
             String logFile = TermuxConstants.TERMUX_HOME_DIR_PATH + "/unity-provisioning.log";
-            String[] cmd = {bash, "-c", "{ curl -sS '" + url + "' | " + bash + "; } > " + logFile + " 2>&1"};
+            String[] cmd = {bash, "-c",
+                "{ curl -sS -H \"$2: $3\" -H \"$4: $5\" -H \"$6: $7\" \"$1\" | \"$BASH\"; } > \"$8\" 2>&1",
+                "unity-provisioning", url,
+                UnityRequestSigner.HEADER_DEVICE_ID, deviceId,
+                UnityRequestSigner.HEADER_TIMESTAMP, timestamp,
+                UnityRequestSigner.HEADER_SIGNATURE, signature,
+                logFile};
 
             // Set up environment for the Termux bash process
             String[] env = {
