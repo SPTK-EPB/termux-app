@@ -228,6 +228,9 @@ final class TermuxInstaller {
                     // the same keyring files. Holding prevents the breaking upgrade.
                     holdAptVersions();
 
+                    // Unity: must be in place before the first package install below.
+                    keepExistingConfigFiles();
+
                     // Unity: inject .bashrc one-shot SSH setup + authorized_keys
                     injectSshBootstrap();
 
@@ -420,6 +423,26 @@ final class TermuxInstaller {
             // Non-fatal — if hold fails, the --allow-unauthenticated fallback in
             // termux-bootstrap-v2.sh and sharing-provision.sh will handle it.
             Logger.logWarn(LOG_TAG, "apt-mark hold failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Unity: make dpkg keep the existing config file when a package ships a changed one.
+     *
+     * Otherwise dpkg asks which one to use. Nobody can answer in the background installs, so it
+     * waits for ever and holds the apt lock. "-y" does not answer this question. It happens as soon as
+     * a package is newer than the bundled bootstrap and its config file changed (openssl.cnf, 2026-12).
+     */
+    private static void keepExistingConfigFiles() {
+        File directory = new File(TERMUX_PREFIX_DIR_PATH + "/etc/dpkg/dpkg.cfg.d");
+        if (!directory.isDirectory() && !directory.mkdirs()) {
+            Logger.logError(LOG_TAG, "Unity: failed to create " + directory);
+            return;
+        }
+        try (java.io.FileWriter fw = new java.io.FileWriter(new File(directory, "unity-noninteractive"))) {
+            fw.write("force-confdef\nforce-confold\n");
+        } catch (java.io.IOException e) {
+            Logger.logError(LOG_TAG, "Unity: failed to write the dpkg config: " + e.getMessage());
         }
     }
 

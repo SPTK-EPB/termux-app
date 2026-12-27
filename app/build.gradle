@@ -34,6 +34,24 @@ android {
         // :app debugRuntimeClasspath (the shipped APK) resolves guava to this version.
         // termux-shared/ is left at upstream's 24.1-jre (rebase-protected module).
         implementation "com.google.guava:guava:33.3.1-jre"
+        // Guava 32+ publishes Gradle metadata, so an Android project gets guava-<v>-android.jar even when
+        // the version says -jre. That jar has no MoreFiles, which termux-shared FileUtils calls: R8 fails
+        // the release build, and a debug build would crash when it clears a directory. Ship the -jre jar.
+        components {
+            withModule("com.google.guava:guava") { ComponentMetadataDetails details ->
+                def jreVersion = details.id.version
+                if (jreVersion.endsWith("-jre")) {
+                    ["androidApiElements", "androidRuntimeElements"].each { variant ->
+                        details.withVariant(variant) {
+                            withFiles {
+                                removeAllFiles()
+                                addFile("guava-${jreVersion}.jar")
+                            }
+                        }
+                    }
+                }
+            }
+        }
         implementation "io.noties.markwon:core:$markwonVersion"
         implementation "io.noties.markwon:ext-strikethrough:$markwonVersion"
         implementation "io.noties.markwon:linkify:$markwonVersion"
@@ -56,8 +74,8 @@ android {
     defaultConfig {
         minSdkVersion project.properties.minSdkVersion.toInteger()
         targetSdkVersion project.properties.targetSdkVersion.toInteger()
-        versionCode 118012
-        versionName "0.118.0-unity.12"
+        versionCode 118014
+        versionName "0.118.0-unity.14"
 
         if (appVersionName) versionName = appVersionName
         validateVersionName(versionName)
